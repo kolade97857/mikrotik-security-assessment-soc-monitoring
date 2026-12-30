@@ -1,0 +1,10 @@
+# Sensitive or local-only material
+*.backup
+*.rsc
+*.key
+*.pem
+.env
+*.log
+__pycache__/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,39 @@
+/*
+MikroTik Management Access Monitoring — reusable SPL
+Observed host: MikroTik
+Observed source: tcp:1514
+Replace index=* with the confirmed lab index when known.
+*/
+
+-- Shared extraction pattern
+index=* host="MikroTik" source="tcp:1514"
+| rex field=_raw "proto (?<protocol>TCP|UDP) \((?<tcp_flags>[^)]+)\), (?<src_ip>\d{1,3}(?:\.\d{1,3}){3}):(?<src_port>\d+)->(?<dest_ip>\d{1,3}(?:\.\d{1,3}){3}):(?<dest_port>\d+)"
+| eval dest_port=tonumber(dest_port), src_port=tonumber(src_port)
+
+-- 1. Management port attempts
+index=* host="MikroTik" source="tcp:1514"
+| rex field=_raw "proto (?<protocol>TCP|UDP) \((?<tcp_flags>[^)]+)\), (?<src_ip>\d{1,3}(?:\.\d{1,3}){3}):(?<src_port>\d+)->(?<dest_ip>\d{1,3}(?:\.\d{1,3}){3}):(?<dest_port>\d+)"
+| where dest_port IN (22,8291)
+| stats count AS attempts by src_ip dest_ip dest_port protocol
+| sort - attempts
+
+-- 2. Potential multi-port activity
+index=* host="MikroTik" source="tcp:1514"
+| rex field=_raw "proto (?<protocol>TCP|UDP) \((?<tcp_flags>[^)]+)\), (?<src_ip>\d{1,3}(?:\.\d{1,3}){3}):(?<src_port>\d+)->(?<dest_ip>\d{1,3}(?:\.\d{1,3}){3}):(?<dest_port>\d+)"
+| stats count AS attempts dc(dest_port) AS unique_ports values(dest_port) AS scanned_ports by src_ip dest_ip
+| where unique_ports >= 3
+| sort - attempts
+
+-- 3. Five-minute connection bursts
+index=* host="MikroTik" source="tcp:1514"
+| rex field=_raw "proto (?<protocol>TCP|UDP) \((?<tcp_flags>[^)]+)\), (?<src_ip>\d{1,3}(?:\.\d{1,3}){3}):(?<src_port>\d+)->(?<dest_ip>\d{1,3}(?:\.\d{1,3}){3}):(?<dest_port>\d+)"
+| bin _time span=5m
+| stats count AS attempts by _time src_ip dest_ip dest_port
+| where attempts >= 5
+| sort - _time
+
+-- 4. Test-port 4444 activity
+index=* host="MikroTik" source="tcp:1514"
+| rex field=_raw "proto (?<protocol>TCP|UDP) \((?<tcp_flags>[^)]+)\), (?<src_ip>\d{1,3}(?:\.\d{1,3}){3}):(?<src_port>\d+)->(?<dest_ip>\d{1,3}(?:\.\d{1,3}){3}):(?<dest_port>\d+)"
+| where dest_port=4444
+| stats count AS attempts values(tcp_flags) AS observed_flags by src_ip dest_ip dest_port
